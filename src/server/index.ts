@@ -7,6 +7,7 @@ import {
 import type {
   PlayerActionResponse,
   TSharkord,
+  TuneBoxProvider,
   TuneBoxTrack,
 } from "../contract";
 import {
@@ -46,7 +47,10 @@ let ffmpegReady = false;
 let ffmpegInitError: Error | null = null;
 
 const publishPlayerState = (ctx: TCleanupContext, channelId: number): void => {
-  ctx.push?.toAll({ channelId, player: getPlayerStateSnapshot(channelId) });
+  ctx.push?.toVoiceChannel(channelId, {
+    channelId,
+    player: getPlayerStateSnapshot(channelId),
+  });
 };
 
 const cleanupChannel = (ctx: TCleanupContext, channelId: number): void => {
@@ -142,6 +146,25 @@ const requireVoiceChannelId = (
   return channelId;
 };
 
+const isString = (value: unknown): value is string => typeof value === "string";
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+const isPosition = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) > 0;
+
+// shape checks only: the client always sends the right shape, so a failure here
+// is a crafted call and the host's generic "invalid input" answer is enough
+const payloadField =
+  <K extends string, T>(key: K, isValid: (value: unknown) => value is T) =>
+  (payload: unknown): Record<K, T> => {
+    const value = (payload as Record<string, unknown> | null)?.[key];
+
+    if (!isValid(value)) throw new Error(`Invalid ${key}`);
+
+    return { [key]: value } as Record<K, T>;
+  };
 
 const buildActionResult = (
   ctx: TMusicContext,
@@ -349,6 +372,17 @@ const onLoad = async (ctx: TMusicContext) => {
   // narrow this further per role in the plugin's permissions
   ctx.ui.enable({ [PluginSlot.TOPBAR_RIGHT]: Permission.JOIN_VOICE_CHANNELS });
 
+  // JOIN_VOICE_CHANNELS always applies on top; owners narrow this one per role
+  ctx.permissions.register([
+    {
+      key: "control",
+      name: "Control playback",
+      description:
+        "Search Tune Box and control music playback in voice channels",
+      defaultAccess: "everyone",
+    },
+  ]);
+
   const settings = await ctx.settings.register([
     {
       key: "bitrate",
@@ -391,7 +425,32 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.actions.register({
     name: "searchTuneBox",
     description: "Searches music through the configured Tune Box server",
-    requires: Permission.JOIN_VOICE_CHANNELS,
+    requiresPermission: "control",
+    requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
+    validate: (payload) => {
+      const raw = (payload ?? {}) as Record<string, unknown>;
+      const provider = raw.provider;
+      const query = raw.query;
+      const page = raw.page;
+
+      if (provider !== "netease" && provider !== "kuwo") {
+        throw new Error("Unsupported Tune Box music provider.");
+      }
+
+      if (!isString(query) || !query.trim()) {
+        throw new Error("Enter a song or artist to search for.");
+      }
+
+      if (page !== undefined && !isFiniteNumber(page)) {
+        throw new Error("Invalid page");
+      }
+
+      return {
+        provider: provider as TuneBoxProvider,
+        query,
+        page: page as number | undefined,
+      };
+    },
     executes: async (_invoker, payload) => {
       const query = payload.query.trim();
       const provider = payload.provider;
@@ -416,7 +475,17 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.actions.register({
     name: "playTuneBoxTrack",
     description: "Plays or queues a Tune Box search result",
-    requires: Permission.JOIN_VOICE_CHANNELS,
+    requiresPermission: "control",
+    requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
+    validate: (payload) => {
+      const track = (payload as { track?: unknown } | null)?.track;
+
+      if (!track || typeof track !== "object") {
+        throw new Error("The selected Tune Box track is invalid.");
+      }
+
+      return { track: track as TuneBoxTrack };
+    },
     executes: async (invoker, payload) => {
       await assertFfmpegReady();
 
@@ -484,7 +553,9 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.actions.register({
     name: "removeQueueItem",
     description: "Removes one track from the queue",
-    requires: Permission.JOIN_VOICE_CHANNELS,
+    requiresPermission: "control",
+    requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
+    validate: payloadField("position", isPosition),
     executes: async (invoker, payload) => {
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
@@ -507,7 +578,8 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.actions.register({
     name: "nextMusic",
     description: "Skips to the next queued track",
-    requires: Permission.JOIN_VOICE_CHANNELS,
+    requiresPermission: "control",
+    requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
     executes: async (invoker) => {
       await assertFfmpegReady();
 
@@ -542,7 +614,9 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.actions.register({
     name: "jumpToQueueItem",
     description: "Plays a queued track right away",
-    requires: Permission.JOIN_VOICE_CHANNELS,
+    requiresPermission: "control",
+    requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
+    validate: payloadField("position", isPosition),
     executes: async (invoker, payload) => {
       await assertFfmpegReady();
 
@@ -584,7 +658,8 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.actions.register({
     name: "stopMusic",
     description: "Stops playback and clears the channel's playback state",
-    requires: Permission.JOIN_VOICE_CHANNELS,
+    requiresPermission: "control",
+    requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
     executes: async (invoker) => {
       const channelId = requireVoiceChannelId(
         invoker.currentVoiceChannelId,
@@ -606,7 +681,7 @@ const onLoad = async (ctx: TMusicContext) => {
   ctx.commands.register({
     name: "update-ffmpeg",
     description: "Downloads the latest FFmpeg build",
-    requires: Permission.MANAGE_PLUGINS,
+    requiresNativePermission: Permission.MANAGE_PLUGINS,
     executes: async () => {
       if (isFfmpegDownloading()) {
         return "FFmpeg is already downloading. Follow it in the plugin logs.";

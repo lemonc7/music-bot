@@ -5,6 +5,6 @@
   "description": "Searches Tune Box and streams music to Sharkord voice channels.",
   "homepage": "https://github.com/lemonc7/music-bot",
   "logo": "https://i.imgur.com/uVBNUK9.png",
-  "sdkVersion": 2,
-  "version": "0.2.2"
+  "sdkVersion": 3,
+  "version": "0.3.0"
 }

@@ -1,7 +1,7 @@
 # Music Bot
 
 Music bot plugin for Sharkord that searches music through Tune Box and streams
-it into a voice channel. Built against **plugin SDK v2**.
+it into a voice channel. Built against **plugin SDK v3**.
 
 ## Dependencies
 
@@ -32,8 +32,10 @@ to a voice channel:
 
 Access is the host's, not the plugin's: every action requires
 `JOIN_VOICE_CHANNELS` by default, and the player button is only shown to roles
-that hold it. A server owner narrows either of those per role under the plugin's
-permissions, without touching plugin settings.
+that hold it. The plugin also declares a **Control playback** plugin permission,
+granted to everyone by default, so a server owner can narrow who may use the
+player per role under Server Settings → Plugins → Permissions, without touching
+plugin settings.
 
 The panel reads that back through `useCanUseAction`, so a control the user is
 not allowed to use is disabled rather than failing on click. The server checks
@@ -76,5 +78,7 @@ applications' logs.
 
 ## Development
 
-Set `SHARKORD_PLUGINS_PATH` in `.env` and every `bun run build` lands straight in
-your server's plugins directory.
+Run `bun run setup` once to clone and link the SDK, then set
+`SHARKORD_PLUGINS_PATH` in `.env` and `bun dev` rebuilds into your server's
+plugins directory on save. `bun run build` makes a release build and
+`bun run publish` publishes it to the `origin` remote.

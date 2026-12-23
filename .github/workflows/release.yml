@@ -27,12 +27,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Sharkord/sharkord
+          ref: main
           path: .ci/sharkord
 
       - name: Check out plugin builder
         uses: actions/checkout@v4
         with:
           repository: Sharkord/plugin-builder
+          ref: main
           path: .ci/plugin-builder
 
       - name: Set up Bun
